@@ -21,8 +21,8 @@
     P:  { nome: 'Pequena',      w: 81,  h: 20,  pad: 2.5, logoH: 4.4, codeMax: 17, descMax: 10, descMin: 5,   radius: 3,  border: 0.5, mode: 'h' },
     M:  { nome: 'Média',        w: 124, h: 39,  pad: 3.5, logoH: 7,   codeMax: 28, descMax: 15, descMin: 6.5, radius: 4,  border: 0.6, mode: 'h' },
     MG: { nome: 'Média grande', w: 139, h: 58,  pad: 5,   logoH: 9,   codeMax: 38, descMax: 22, descMin: 8,   radius: 8,  border: 0.9, mode: 'h' },
-    G:  { nome: 'Grande (A4)',  w: 190, h: 277, pad: 14,  logoH: 30,  codeMax: 80, descMax: 56, descMin: 20, radius: 22, border: 1.3, mode: 'v',
-          headerPt: 26, footerPt: 22, gapLogo: 8, gapHeader: 16, gapFooter: 8 }
+    G:  { nome: 'Grande',       w: 140, h: 196, pad: 11,  logoH: 24,  codeMax: 60, descMax: 42, descMin: 15, radius: 16, border: 1.1, mode: 'v',
+          headerPt: 20, footerPt: 17, gapLogo: 6, gapHeader: 12, gapFooter: 6 }
   };
   var SIZE_ORDER = ['P', 'M', 'MG', 'G'];
 
@@ -131,7 +131,8 @@
     }
 
     var total = fixed + lines.length * dlh;
-    var top0 = pad + Math.max(0, (avail - total) / 2);
+    var top0 = pad;
+    var descShift = Math.max(0, (avail - total) / 2);
     var hdrTop = top0 + logoH + S.gapLogo;
     var codeTop = hdrTop + headBlock;
     var cw = textW(code, codePt);
@@ -146,7 +147,7 @@
       footer: null,
       truncated: truncated
     };
-    var ytop = codeTop + codeLH + gapCD;
+    var ytop = codeTop + codeLH + gapCD + descShift;
     for (var i = 0; i < lines.length; i++) {
       var tp = ytop + i * dlh;
       out.desc.lines.push({ text: lines[i], top: tp, lh: dlh, base: tp + dlh / 2 + BASELINE_K * descPt * MM_PT });

@@ -8,7 +8,7 @@
   var MAX_RESULTS = 60;
   var PX_MM = 96 / 25.4;
   // escala (px por mm) da prévia de cada tamanho na lista
-  var PREV_SCALE = { P: 2.2, M: 1.7, MG: 1.4, G: 0.62 };
+  var PREV_SCALE = { P: 2.2, M: 1.7, MG: 1.4, G: 0.8 };
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
