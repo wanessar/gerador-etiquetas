@@ -8,7 +8,7 @@
   var MAX_RESULTS = 60;
   var PX_MM = 96 / 25.4;
   // escala (px por mm) da prévia de cada tamanho na lista
-  var PREV_SCALE = { P: 2.2, M: 1.7, MG: 1.25, G: 1.0 };
+  var PREV_SCALE = { P: 2.2, M: 1.7, MG: 1.4, G: 0.62 };
 
   var $ = function (id) { return document.getElementById(id); };
   var el = {
@@ -24,6 +24,7 @@
 
   var state = {
     items: [],        // produtos da base
+    tipos: {},        // código do tipo -> texto do cabeçalho da etiqueta Grande
     list: [],         // [{id, c, d, d0, s, q}]
     size: 'M',        // tamanho padrão para novos itens
     orient: 'auto',
@@ -63,13 +64,20 @@
   }
 
   /* ---------- carregar base ---------- */
+  function carregarTipos() {
+    return fetch('tipos.json', { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; })
+      .then(function (t) { state.tipos = t || {}; });
+  }
+
   function carregarBase() {
-    return fetch('produtos.json', { cache: 'no-cache' })
+    return carregarTipos().then(function () { return fetch('produtos.json', { cache: 'no-cache' }); })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (data) {
         state.items = data.itens.map(function (it) {
           return {
-            c: it.c, d: it.d, a: it.a || [], x: it.x || [],
+            c: it.c, d: it.d, a: it.a || [], x: it.x || [], t: it.t || '', w: it.w || [],
             nc: norm(it.c), nd: norm(it.d), n: norm(it.c + ' ' + it.d)
           };
         });
@@ -83,6 +91,7 @@
         var dt = data.gerado ? data.gerado.split('-').reverse().join('/') : '';
         el.baseInfo.textContent = state.items.length.toLocaleString('pt-BR') + ' produtos' + (dt ? ' · base de ' + dt : '');
         renderResults();
+        if (state.list.length) renderList();
       })
       .catch(function () {
         el.baseInfo.textContent = 'Base não carregada';
@@ -188,22 +197,36 @@
 
   /* ---------- lista ---------- */
   function saveList() {
-    store('gl.list', state.list.map(function (e) { return { c: e.c, d: e.d, d0: e.d0, s: e.s, q: e.q }; }));
+    store('gl.list', state.list.map(function (e) { return { c: e.c, d: e.d, d0: e.d0, s: e.s, q: e.q, t: e.t, loc: e.loc }; }));
+  }
+
+  function itemOf(code) { return state.items.find(function (i) { return i.c === code; }); }
+  function defaultLoc(it) {
+    if (!it.w.length) return '';
+    var f = el.arm.value;
+    if (f) { var m = it.w.find(function (p) { return p[1] === f; }); if (m) return m[0]; }
+    return it.w[0][0];
+  }
+  function extraOf(e) {
+    var it = itemOf(e.c);
+    var t = e.t || (it && it.t) || '';
+    return { header: state.tipos[t] || '', local: e.loc || '' };
   }
 
   function addToList(code, size) {
     var it = state.items.find(function (i) { return i.c === code; });
     if (!it) return;
     state.size = size; store('gl.size', size);
-    var ex = state.list.find(function (e) { return e.c === code && e.s === size && e.d === e.d0; });
+    var loc = defaultLoc(it);
+    var ex = state.list.find(function (e) { return e.c === code && e.s === size && e.d === e.d0 && (e.loc || '') === loc; });
     if (ex) ex.q = Math.min(99, ex.q + 1);
-    else state.list.push({ id: state.nextId++, c: it.c, d: it.d, d0: it.d, s: size, q: 1 });
+    else state.list.push({ id: state.nextId++, c: it.c, d: it.d, d0: it.d, s: size, q: 1, t: it.t, loc: loc });
     saveList(); renderList();
     toast('Adicionada: ' + it.c + ' (' + L.SIZES[size].nome + ')');
   }
 
   function previewNode(e) {
-    var Lay = L.layout(e.s, e.c, e.d);
+    var Lay = L.layout(e.s, e.c, e.d, extraOf(e));
     var k = PREV_SCALE[e.s];
     var wrap = document.createElement('div');
     wrap.className = 'prev';
@@ -228,6 +251,16 @@
     updateSummary();
   }
 
+  function locSelectHTML(e) {
+    var it = itemOf(e.c);
+    if (!it || !it.w.length) return '';
+    var opts = it.w.map(function (p) {
+      return '<option value="' + esc(p[0]) + '"' + (p[0] === e.loc ? ' selected' : '') + '>' + esc(p[0]) + ' · ' + esc(p[1]) + '</option>';
+    }).join('');
+    return '<label class="loc-wrap"' + (e.s === 'G' ? '' : ' hidden') + '><span>Almoxarifado na etiqueta</span>' +
+      '<select class="sel it-loc" aria-label="Almoxarifado na etiqueta">' + opts + '</select></label>';
+  }
+
   function itemNode(e) {
     var li = document.createElement('li');
     li.className = 'item';
@@ -240,6 +273,7 @@
     ctrl.className = 'ctrl';
     ctrl.innerHTML =
       '<select class="sel it-size" aria-label="Tamanho">' + sizeOptions(e.s) + '</select>' +
+      locSelectHTML(e) +
       '<div class="line"><div class="qty"><button type="button" class="q-minus" aria-label="Menos">−</button>' +
       '<input class="q-in" type="number" inputmode="numeric" min="1" max="99" value="' + e.q + '" aria-label="Quantidade">' +
       '<button type="button" class="q-plus" aria-label="Mais">+</button></div>' +
@@ -280,10 +314,11 @@
   /* expande a lista em cópias com layout calculado */
   var layCache = {};
   function layFor(e) {
-    var k = e.s + '|' + e.c + '|' + e.d;
+    var ex = extraOf(e);
+    var k = e.s + '|' + e.c + '|' + e.d + '|' + ex.header + '|' + ex.local;
     if (!layCache[k]) {
       if (Object.keys(layCache).length > 500) layCache = {};
-      layCache[k] = L.layout(e.s, e.c, e.d);
+      layCache[k] = L.layout(e.s, e.c, e.d, ex);
     }
     return layCache[k];
   }
@@ -461,6 +496,13 @@
     if (ev.target.classList.contains('q-in')) setQty(o, ev.target.value);
     else if (ev.target.classList.contains('it-size')) {
       o.e.s = ev.target.value;
+      var lw = o.li.querySelector('.loc-wrap');
+      if (lw) lw.hidden = o.e.s !== 'G';
+      saveList();
+      replacePreview(o.li, o.e);
+      updateSummary();
+    } else if (ev.target.classList.contains('it-loc')) {
+      o.e.loc = ev.target.value;
       saveList();
       replacePreview(o.li, o.e);
       updateSummary();
@@ -496,7 +538,7 @@
   el.orient.value = state.orient;
   (load('gl.list', []) || []).forEach(function (e) {
     if (e && L.SIZES[e.s] && e.c) {
-      state.list.push({ id: state.nextId++, c: String(e.c), d: String(e.d || ''), d0: String(e.d0 || e.d || ''), s: e.s, q: Math.max(1, Math.min(99, e.q | 0 || 1)) });
+      state.list.push({ id: state.nextId++, c: String(e.c), d: String(e.d || ''), d0: String(e.d0 || e.d || ''), s: e.s, q: Math.max(1, Math.min(99, e.q | 0 || 1)), t: e.t || '', loc: e.loc || '' });
     }
   });
   renderList();

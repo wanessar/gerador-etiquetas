@@ -62,7 +62,7 @@
   <label class="drop" id="drop" for="file">
     <input id="file" type="file" accept=".xlsx,.xlsm,.xls">
     <strong>Clique ou arraste a planilha aqui</strong>
-    <span>Usa a aba <b>Dados</b> (colunas B2_COD, B1_DESC e NNR_DESCRI)</span>
+    <span>Usa a aba <b>Dados</b> (colunas B2_COD, B1_DESC, NNR_DESCRI, B1_TIPO e B2_LOCAL)</span>
   </label>
 
   <div id="result" hidden></div>
@@ -92,9 +92,9 @@
     if (!ws) throw new Error('Não encontrei a aba "Dados" com a coluna B2_COD.');
     var rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, raw: true });
     var hdr = (rows[0] || []).map(function (h) { return String(h == null ? '' : h).trim().toUpperCase(); });
-    var iC = hdr.indexOf('B2_COD'), iD = hdr.indexOf('B1_DESC'), iA = hdr.indexOf('NNR_DESCRI');
+    var iC = hdr.indexOf('B2_COD'), iD = hdr.indexOf('B1_DESC'), iA = hdr.indexOf('NNR_DESCRI'), iL = hdr.indexOf('B2_LOCAL'), iT = hdr.indexOf('B1_TIPO');
     if (iC < 0 || iD < 0) throw new Error('Faltam as colunas B2_COD e/ou B1_DESC na primeira linha.');
-    var descs = {}, arms = {}, lidas = 0, ignoradas = 0;
+    var descs = {}, arms = {}, locs = {}, tipos = {}, lidas = 0, ignoradas = 0;
     for (var r = 1; r < rows.length; r++) {
       var row = rows[r];
       var c = cl(row[iC]), d = cl(row[iD]);
@@ -103,13 +103,20 @@
       (descs[c] = descs[c] || {})[d] = (descs[c][d] || 0) + 1;
       var a = iA >= 0 ? cl(row[iA]) : '';
       if (a) (arms[c] = arms[c] || {})[a] = 1;
+      var lc = iL >= 0 ? cl(row[iL]) : '';
+      if (lc) (locs[c] = locs[c] || {})[lc] = a;
+      var tp = iT >= 0 ? cl(row[iT]) : '';
+      if (tp) (tipos[c] = tipos[c] || {})[tp] = (tipos[c][tp] || 0) + 1;
     }
     var itens = [], div = [];
     Object.keys(descs).sort().forEach(function (c) {
       var ds = Object.keys(descs[c]);
       var main = ds[0];
       ds.forEach(function (d) { if (descs[c][d] > descs[c][main]) main = d; });
-      var it = { c: c, d: main, a: Object.keys(arms[c] || {}).sort() };
+      var lk = Object.keys(locs[c] || {}).sort();
+      var it = { c: c, d: main, a: Object.keys(arms[c] || {}).sort(), w: lk.map(function (k) { return [k, locs[c][k]]; }) };
+      var tk = Object.keys(tipos[c] || {});
+      if (tk.length) { var bt = tk[0]; tk.forEach(function (k) { if (tipos[c][k] > tipos[c][bt] || (tipos[c][k] === tipos[c][bt] && k < bt)) bt = k; }); it.t = bt; }
       var alt = ds.filter(function (d) { return d !== main; });
       if (alt.length) { it.x = alt; div.push({ c: c, d: main, x: alt }); }
       itens.push(it);

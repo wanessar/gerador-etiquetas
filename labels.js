@@ -20,8 +20,9 @@
   var SIZES = {
     P:  { nome: 'Pequena',      w: 81,  h: 20,  pad: 2.5, logoH: 4.4, codeMax: 17, descMax: 10, descMin: 5,   radius: 3,  border: 0.5, mode: 'h' },
     M:  { nome: 'Média',        w: 124, h: 39,  pad: 3.5, logoH: 7,   codeMax: 28, descMax: 15, descMin: 6.5, radius: 4,  border: 0.6, mode: 'h' },
-    MG: { nome: 'Média grande', w: 174, h: 58,  pad: 5,   logoH: 11,  codeMax: 46, descMax: 26, descMin: 9,   radius: 8,  border: 0.9, mode: 'h' },
-    G:  { nome: 'Grande',       w: 152, h: 179, pad: 10,  logoH: 26,  codeMax: 62, descMax: 34, descMin: 14,  radius: 14, border: 1.1, mode: 'v', gapLogo: 16 }
+    MG: { nome: 'Média grande', w: 139, h: 58,  pad: 5,   logoH: 9,   codeMax: 38, descMax: 22, descMin: 8,   radius: 8,  border: 0.9, mode: 'h' },
+    G:  { nome: 'Grande (A4)',  w: 190, h: 277, pad: 14,  logoH: 30,  codeMax: 80, descMax: 56, descMin: 20, radius: 22, border: 1.3, mode: 'v',
+          headerPt: 26, footerPt: 22, gapLogo: 8, gapHeader: 16, gapFooter: 8 }
   };
   var SIZE_ORDER = ['P', 'M', 'MG', 'G'];
 
@@ -87,9 +88,80 @@
     return s + '…';
   }
 
+  /* etiqueta Grande: folha A4 inteira, tudo centralizado */
+  function layoutV(S, sizeKey, code, desc, extra) {
+    var w = S.w, h = S.h, pad = S.pad, innerW = w - 2 * pad;
+    var logoH = S.logoH, logoW = logoH * LOGO_RATIO;
+    var header = clean(extra.header).toLocaleUpperCase('pt-BR');
+    var local = clean(extra.local);
+    var footerText = local ? 'ALMOXARIFADO (' + local + ')' : '';
+
+    var hpt = S.headerPt;
+    while (header && textW(header, hpt) > innerW && hpt > 10) hpt -= 0.5;
+    var hmm = hpt * MM_PT, hLH = hmm * 1.2;
+    var fpt = S.footerPt, fmm = fpt * MM_PT, fLH = fmm * 1.2;
+
+    var codePt = S.codeMax;
+    while (textW(code, codePt) > innerW && codePt > 10) codePt -= 0.5;
+    var codeMm = codePt * MM_PT, codeLH = codeMm * 1.15, gapCD = codeMm * 0.4;
+    var descMaxEff = Math.min(S.descMax, codePt / CODE_RATIO);
+
+    var footBlock = footerText ? fLH + S.gapFooter : 0;
+    var avail = h - 2 * pad - footBlock;
+    var headBlock = header ? hLH + S.gapHeader : S.gapHeader;
+    var fixed = logoH + S.gapLogo + headBlock + codeLH + gapCD;
+
+    var lines = null, descPt = S.descMin, dlh = 0, truncated = false;
+    for (var pt = descMaxEff; pt >= S.descMin - 1e-9; pt -= 0.5) {
+      var ls = wrap(desc, pt, innerW, false);
+      if (!ls) continue;
+      var lh = pt * MM_PT * 1.15;
+      if (fixed + ls.length * lh <= avail + 1e-9) { lines = ls; descPt = pt; dlh = lh; break; }
+    }
+    if (!lines) {
+      descPt = S.descMin;
+      dlh = descPt * MM_PT * 1.15;
+      lines = wrap(desc, descPt, innerW, true) || [];
+      var maxLines = Math.max(1, Math.floor((avail - fixed) / dlh));
+      if (lines.length > maxLines) {
+        lines = lines.slice(0, maxLines);
+        lines[maxLines - 1] = ellipsize(lines[maxLines - 1], descPt, innerW);
+        truncated = true;
+      }
+    }
+
+    var total = fixed + lines.length * dlh;
+    var top0 = pad + Math.max(0, (avail - total) / 2);
+    var hdrTop = top0 + logoH + S.gapLogo;
+    var codeTop = hdrTop + headBlock;
+    var cw = textW(code, codePt);
+    var codeBase = codeTop + codeLH / 2 + BASELINE_K * codeMm;
+    var out = {
+      size: sizeKey, w: w, h: h, radius: S.radius, border: S.border,
+      logo: { x: (w - logoW) / 2, y: top0, w: logoW, h: logoH },
+      header: header ? { text: header, pt: hpt, top: hdrTop, lh: hLH, base: hdrTop + hLH / 2 + BASELINE_K * hmm } : null,
+      code: { text: code, pt: codePt, top: codeTop, lh: codeLH, base: codeBase, w: cw, stroke: codeMm * CODE_STROKE },
+      underline: { y: codeBase + codeMm * 0.15, t: Math.max(0.4, codeMm * 0.085), x1: (w - cw) / 2, x2: (w + cw) / 2 },
+      desc: { pt: descPt, lines: [] },
+      footer: null,
+      truncated: truncated
+    };
+    var ytop = codeTop + codeLH + gapCD;
+    for (var i = 0; i < lines.length; i++) {
+      var tp = ytop + i * dlh;
+      out.desc.lines.push({ text: lines[i], top: tp, lh: dlh, base: tp + dlh / 2 + BASELINE_K * descPt * MM_PT });
+    }
+    if (footerText) {
+      var ftop = h - pad - fLH;
+      out.footer = { text: footerText, pt: fpt, top: ftop, lh: fLH, base: ftop + fLH / 2 + BASELINE_K * fmm };
+    }
+    return out;
+  }
+
   /* ---------- layout de uma etiqueta ---------- */
-  function layout(sizeKey, code, desc) {
+  function layout(sizeKey, code, desc, extra) {
     var S = SIZES[sizeKey];
+    if (S.mode === 'v') return layoutV(S, sizeKey, clean(code), clean(desc).toLocaleUpperCase('pt-BR'), extra || {});
     var w = S.w, h = S.h, pad = S.pad;
     var innerW = w - 2 * pad;
     code = clean(code);
@@ -204,6 +276,7 @@
       t.style.fontSize = pt + 'pt';
       el.appendChild(t);
     }
+    if (L.header) text('lbl-desc', L.header.text, L.header.top, L.header.lh, L.header.pt);
     text('lbl-code', L.code.text, L.code.top, L.code.lh, L.code.pt);
     el.lastChild.style.webkitTextStroke = mm(L.code.stroke) + ' #000';
     var ul = document.createElement('div');
@@ -214,6 +287,7 @@
     ul.style.height = mm(L.underline.t);
     el.appendChild(ul);
     L.desc.lines.forEach(function (ln) { text('lbl-desc', ln.text, ln.top, ln.lh, L.desc.pt); });
+    if (L.footer) text('lbl-desc', L.footer.text, L.footer.top, L.footer.lh, L.footer.pt);
     return el;
   }
 
@@ -226,6 +300,10 @@
     doc.addImage(logoData, 'PNG', ox + L.logo.x, oy + L.logo.y, L.logo.w, L.logo.h, 'mobit-logo', 'FAST');
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(0, 0, 0);
+    if (L.header) {
+      doc.setFontSize(L.header.pt);
+      doc.text(L.header.text, ox + L.w / 2, oy + L.header.base, { align: 'center' });
+    }
     doc.setFontSize(L.code.pt);
     doc.setDrawColor(0, 0, 0);
     doc.setLineWidth(L.code.stroke);
@@ -236,6 +314,10 @@
     L.desc.lines.forEach(function (ln) {
       doc.text(ln.text, ox + L.w / 2, oy + ln.base, { align: 'center' });
     });
+    if (L.footer) {
+      doc.setFontSize(L.footer.pt);
+      doc.text(L.footer.text, ox + L.w / 2, oy + L.footer.base, { align: 'center' });
+    }
   }
 
   /* ---------- empacotamento em folhas A4 ---------- */
