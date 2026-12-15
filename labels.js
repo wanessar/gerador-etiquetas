@@ -10,16 +10,18 @@
   'use strict';
 
   var MM_PT = 25.4 / 72;        // 1 pt em mm
-  var LOGO_RATIO = 3.2;         // largura / altura do logo (256 x 80)
+  var LOGO_RATIO = 3.2;
+  var CODE_RATIO = 1.3;         // o código é pelo menos 30% maior que a descrição
+  var CODE_STROKE = 0.03;       // reforço do negrito do código (fração do tamanho da fonte, em mm)         // largura / altura do logo (256 x 80)
   var BASE_ASC = 0.905;         // métricas da Arial/Helvetica
   var BASE_DESC = 0.212;
   var BASELINE_K = (BASE_ASC - BASE_DESC) / 2; // baseline = meio da linha + K * fonte
 
   var SIZES = {
-    P:  { nome: 'Pequena',      w: 81,  h: 20,  pad: 2.5, logoH: 4.2,  codeMax: 13, descMax: 7.5, descMin: 4.5, radius: 3,  border: 0.5, mode: 'h' },
-    M:  { nome: 'Média',        w: 124, h: 39,  pad: 3.5, logoH: 6.5,  codeMax: 20, descMax: 11,  descMin: 6,   radius: 4,  border: 0.5, mode: 'h' },
-    MG: { nome: 'Média grande', w: 174, h: 58,  pad: 5,   logoH: 11,   codeMax: 34, descMax: 20,  descMin: 8,   radius: 8,  border: 0.9, mode: 'h' },
-    G:  { nome: 'Grande',       w: 152, h: 179, pad: 10,  logoH: 20,   codeMax: 36, descMax: 20,  descMin: 9,   radius: 14, border: 1.1, mode: 'v', gapLogo: 12 }
+    P:  { nome: 'Pequena',      w: 81,  h: 20,  pad: 2.5, logoH: 4.4, codeMax: 17, descMax: 10, descMin: 5,   radius: 3,  border: 0.5, mode: 'h' },
+    M:  { nome: 'Média',        w: 124, h: 39,  pad: 3.5, logoH: 7,   codeMax: 28, descMax: 15, descMin: 6.5, radius: 4,  border: 0.6, mode: 'h' },
+    MG: { nome: 'Média grande', w: 174, h: 58,  pad: 5,   logoH: 11,  codeMax: 46, descMax: 26, descMin: 9,   radius: 8,  border: 0.9, mode: 'h' },
+    G:  { nome: 'Grande',       w: 152, h: 179, pad: 10,  logoH: 26,  codeMax: 62, descMax: 34, descMin: 14,  radius: 14, border: 1.1, mode: 'v', gapLogo: 16 }
   };
   var SIZE_ORDER = ['P', 'M', 'MG', 'G'];
 
@@ -115,12 +117,13 @@
     }
 
     var codeMm = codePt * MM_PT;
+    var descMaxEff = Math.min(S.descMax, codePt / CODE_RATIO);
     var codeLH = codeMm * 1.15;
     var gapCD = codeMm * 0.35;
     var avail = bottom - topLimit;
 
     var lines = null, descPt = S.descMin, dlh = 0, truncated = false;
-    for (var pt = S.descMax; pt >= S.descMin - 1e-9; pt -= 0.25) {
+    for (var pt = descMaxEff; pt >= S.descMin - 1e-9; pt -= 0.25) {
       var ls = wrap(desc, pt, innerW, false);
       if (!ls) continue;
       var lh = pt * MM_PT * 1.15;
@@ -144,7 +147,10 @@
       y0 = Math.max(topLimit, (h - total) / 2);
       y0 = Math.min(y0, bottom - total);
     } else {
-      y0 = topLimit;
+      var blockH = logoH + S.gapLogo + total;
+      var top0 = Math.max(pad, (h - blockH) / 2);
+      logo.y = top0;
+      y0 = top0 + logoH + S.gapLogo;
     }
 
     var cw = textW(code, codePt);
@@ -152,8 +158,8 @@
     var out = {
       size: sizeKey, w: w, h: h, radius: S.radius, border: S.border,
       logo: logo,
-      code: { text: code, pt: codePt, top: y0, lh: codeLH, base: codeBase, w: cw },
-      underline: { y: codeBase + codeMm * 0.13, t: Math.max(0.3, codeMm * 0.07), x1: (w - cw) / 2, x2: (w + cw) / 2 },
+      code: { text: code, pt: codePt, top: y0, lh: codeLH, base: codeBase, w: cw, stroke: codeMm * CODE_STROKE },
+      underline: { y: codeBase + codeMm * 0.15, t: Math.max(0.4, codeMm * 0.085), x1: (w - cw) / 2, x2: (w + cw) / 2 },
       desc: { pt: descPt, lines: [] },
       truncated: truncated
     };
@@ -199,6 +205,7 @@
       el.appendChild(t);
     }
     text('lbl-code', L.code.text, L.code.top, L.code.lh, L.code.pt);
+    el.lastChild.style.webkitTextStroke = mm(L.code.stroke) + ' #000';
     var ul = document.createElement('div');
     ul.className = 'lbl-ul';
     ul.style.left = mm(L.underline.x1);
@@ -220,7 +227,9 @@
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(0, 0, 0);
     doc.setFontSize(L.code.pt);
-    doc.text(L.code.text, ox + L.w / 2, oy + L.code.base, { align: 'center' });
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(L.code.stroke);
+    doc.text(L.code.text, ox + L.w / 2, oy + L.code.base, { align: 'center', renderingMode: 'fillThenStroke' });
     doc.setLineWidth(L.underline.t);
     doc.line(ox + L.underline.x1, oy + L.underline.y, ox + L.underline.x2, oy + L.underline.y);
     doc.setFontSize(L.desc.pt);
