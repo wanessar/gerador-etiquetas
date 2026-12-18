@@ -81,12 +81,12 @@
 
   /* Mesma regra usada para gerar a base inicial */
   function converter(wb) {
-    var ws = wb.Sheets['Dados'];
+    var ws = wb.Sheets['Dados'], usada = 'Dados';
     if (!ws) {
       for (var i = 0; i < wb.SheetNames.length && !ws; i++) {
         var cand = wb.Sheets[wb.SheetNames[i]];
         var first = XLSX.utils.sheet_to_json(cand, { header: 1, range: 0, blankrows: false })[0] || [];
-        if (first.map(function (h) { return String(h).trim().toUpperCase(); }).indexOf('B2_COD') >= 0) ws = cand;
+        if (first.map(function (h) { return String(h).trim().toUpperCase(); }).indexOf('B2_COD') >= 0) { ws = cand; usada = wb.SheetNames[i]; }
       }
     }
     if (!ws) throw new Error('Não encontrei a aba "Dados" com a coluna B2_COD.');
@@ -125,11 +125,48 @@
     var p = function (n) { return (n < 10 ? '0' : '') + n; };
     return {
       data: { gerado: dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate()), total: itens.length, itens: itens },
-      lidas: lidas, ignoradas: ignoradas, div: div
+      lidas: lidas, ignoradas: ignoradas, div: div, aba: usada, abas: wb.SheetNames.slice()
     };
   }
 
-  function mostrar(res) {
+  function fdata(ms) {
+    var d = new Date(ms), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function diagHTML(res, f, cmp) {
+    var h = '<div class="msg warn" style="margin:14px 0 0;font-weight:600">' +
+      '<b>Arquivo lido:</b> ' + esc(f.name) + '<br>' +
+      '<b>Salvo em:</b> ' + fdata(f.lastModified) + '<br>' +
+      '<b>Aba usada:</b> ' + esc(res.aba) + (res.abas.length > 1 ? ' (outras abas: ' + res.abas.filter(function (a) { return a !== res.aba; }).map(esc).join(', ') + ')' : '') + '</div>';
+    if (cmp) {
+      if (!cmp.add && !cmp.mud && !cmp.rem) {
+        h += '<div class="msg err" style="margin:10px 0 0">Esta planilha está <b>igual à base que já está no site</b> (nenhuma diferença). Confira se os dados foram atualizados (Atualizar tudo / sincronizar com o Protheus) e se você <b>salvou</b> a planilha antes de enviar para cá.</div>';
+      } else {
+        h += '<div class="msg" style="margin:10px 0 0;background:var(--navy-l);color:var(--navy)"><b>Diferenças em relação à base atual</b> (de ' + (cmp.data || '—').split('-').reverse().join('/') + '): ' +
+          cmp.add + ' produto(s) novo(s), ' + cmp.rem + ' removido(s) e ' + cmp.mud + ' com descrição, almoxarifado ou tipo alterado.</div>';
+      }
+    }
+    return h;
+  }
+
+  function comparar(novo) {
+    return fetch('produtos.json?v=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (atual) {
+        var m = {}; atual.itens.forEach(function (i) { m[i.c] = i; });
+        var n = {}, add = 0, mud = 0, rem = 0;
+        novo.itens.forEach(function (i) {
+          n[i.c] = 1; var o = m[i.c];
+          if (!o) add++;
+          else if (o.d !== i.d || JSON.stringify(o.w || []) !== JSON.stringify(i.w || []) || (o.t || '') !== (i.t || '')) mud++;
+        });
+        atual.itens.forEach(function (i) { if (!n[i.c]) rem++; });
+        return { add: add, mud: mud, rem: rem, data: atual.gerado };
+      })
+      .catch(function () { return null; });
+  }
+
+  function mostrar(res, f, cmp) {
     var json = JSON.stringify(res.data);
     var blob = new Blob([json], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
@@ -137,6 +174,7 @@
       '<div class="stat"><b>' + res.data.total.toLocaleString('pt-BR') + '</b><span>produtos (códigos únicos)</span></div>' +
       '<div class="stat"><b>' + res.lidas.toLocaleString('pt-BR') + '</b><span>linhas lidas</span></div>' +
       '<div class="stat"><b>' + res.div.length + '</b><span>códigos com descrição divergente</span></div></div>' +
+      diagHTML(res, f, cmp) +
       '<p style="margin:14px 0"><a class="btn primary" download="produtos.json" href="' + url + '">Baixar produtos.json</a></p>' +
       '<p style="color:var(--muted);font-size:.88rem">Depois de baixar, envie o arquivo para o GitHub (na página inicial do repositório) (passo 4 acima).</p></div>';
     if (res.ignoradas) h += '<div class="msg warn">' + res.ignoradas + ' linha(s) com código ou descrição em branco foram ignoradas.</div>';
@@ -156,13 +194,15 @@
     fr.onload = function () {
       try {
         var wb = XLSX.read(fr.result, { type: 'array' });
-        mostrar(converter(wb));
+        var res = converter(wb);
+        comparar(res.data).then(function (cmp) { mostrar(res, f, cmp); });
       } catch (e) { msg('err', esc(e.message || 'Erro ao ler a planilha.')); }
     };
     fr.readAsArrayBuffer(f);
+    try { file.value = ''; } catch (e) {}
   }
 
-  file.addEventListener('change', function () { ler(file.files[0]); });
+  file.addEventListener('change', function () { var f = file.files[0]; if (f) ler(f); });
   ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
   drop.addEventListener('drop', function (e) { ler(e.dataTransfer.files[0]); });
